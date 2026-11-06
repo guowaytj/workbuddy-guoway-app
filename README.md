@@ -6,7 +6,7 @@
 
 > **和连接器的分工**
 > 本仓库是**部署物**：一台服务器、单实例常驻，访客来消息自动应答。
-> 配套的连接器是**分发包**（[workbuddy-guoway-channel](https://gitee.com/templi/workbuddy-guoway-channel)，MCP stdio），负责「人在 WorkBuddy 对话里查会话、回访客、转人工」，不建长连接、不自动接客。
+> 配套的连接器是**分发包**（[workbuddy-guoway-connector](https://gitee.com/templi/workbuddy-guoway-connector)，MCP stdio），负责「人在 WorkBuddy 对话里查会话、回访客、转人工」，不建长连接、不自动接客。
 > 一句话：**连接器让人操作果唯云，本服务让 AI 自己接客。**
 
 ## 处理链路
