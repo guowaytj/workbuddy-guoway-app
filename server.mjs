@@ -40,7 +40,10 @@ const api = new BotApi({
 });
 
 const sessions = createSessionStore({ limit: config.sessions.limit });
-const queue = new KeyedQueue({ concurrency: config.behavior.maxConcurrency });
+const queue = new KeyedQueue({
+  concurrency: config.behavior.maxConcurrency,
+  maxPending: config.behavior.maxQueue
+});
 const agent = createAgent({ config, api, log: logger });
 
 let lifecycle = 'starting';
@@ -169,6 +172,13 @@ async function handleApi(req, res, url) {
     return true;
   }
 
+  // 除 /healthz 外的所有 /api/* 统一鉴权：状态、会话列表、会话历史都含访客隐私，
+  // 不能只保护写操作。未设置 ADMIN_TOKEN 时放行，保持本地开发体验。
+  if (pathname.startsWith('/api/') && !adminAllowed(req)) {
+    sendJson(res, 401, { ok: false, error: '缺少或错误的 X-Admin-Token' });
+    return true;
+  }
+
   if (pathname === '/api/status' && req.method === 'GET') {
     sendJson(res, 200, statusPayload());
     return true;
@@ -182,7 +192,14 @@ async function handleApi(req, res, url) {
 
   const sessionMatch = pathname.match(/^\/api\/sessions\/([^/]+)(?:\/(messages|reply|transfer))?$/);
   if (sessionMatch) {
-    const sessionId = normalizeTarget(decodeURIComponent(sessionMatch[1]));
+    let rawId;
+    try {
+      rawId = decodeURIComponent(sessionMatch[1]);
+    } catch {
+      sendJson(res, 400, { ok: false, error: 'session id 编码非法' });
+      return true;
+    }
+    const sessionId = normalizeTarget(rawId);
     const action = sessionMatch[2] || 'detail';
 
     if (action === 'detail' && req.method === 'GET') {
@@ -222,7 +239,9 @@ async function handleApi(req, res, url) {
         const result = await inbound.sendManual(sessionId, content);
         sendJson(res, 200, { ok: true, msgId: result?.msg_id ?? null, chunks: result?.chunks ?? 1 });
       } catch (err) {
-        sendJson(res, 502, { ok: false, error: err?.message || '发送失败' });
+        // 请求体/参数问题回 400，上游发送失败才是 502
+        const status = /请求体|不能为空|超过/.test(err?.message || '') ? 400 : 502;
+        sendJson(res, status, { ok: false, error: err?.message || '发送失败' });
       }
       return true;
     }
@@ -256,9 +275,10 @@ const MIME = {
 
 async function serveStatic(req, res, pathname) {
   const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
-  // 只允许 public 目录内的文件，挡掉 ../ 穿越
+  // 只允许 public 目录内的文件。仅用 startsWith 会放过同名兄弟目录
+  // （如 public-backup/），必须补上路径分隔符边界。
   const target = path.join(PUBLIC_DIR, relative);
-  if (!target.startsWith(PUBLIC_DIR)) {
+  if (target !== PUBLIC_DIR && !target.startsWith(PUBLIC_DIR + path.sep)) {
     res.writeHead(403).end('forbidden');
     return;
   }
@@ -276,7 +296,16 @@ async function serveStatic(req, res, pathname) {
 }
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  // 不要用 Host 头做 URL base：畸形 Host（如 ":::" 或空值）会让 new URL 抛
+  // TypeError 并打挂整个进程，属于远程 DoS。这里路径解析与 Host 无关。
+  let url;
+  try {
+    url = new URL(req.url || '/', 'http://localhost');
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('bad request');
+    return;
+  }
   if (req.method === 'OPTIONS') {
     res.writeHead(204).end();
     return;
@@ -342,5 +371,11 @@ async function shutdown(signal) {
 process.on('SIGINT', () => void shutdown('SIGINT'));
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
 process.on('unhandledRejection', (err) => logger.error('未捕获的 Promise 拒绝', { error: String(err) }));
+// 同步异常（例如某处 new URL 又用了外部输入）会直接结束进程且不留日志，
+// 这里至少把栈打出来，再交给 systemd/pm2 拉起。
+process.on('uncaughtException', (err) => {
+  logger.error('未捕获的同步异常，进程即将退出', { error: err?.stack || String(err) });
+  process.exit(1);
+});
 
 export { server, socket, inbound };

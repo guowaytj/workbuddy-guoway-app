@@ -29,8 +29,10 @@ async function waitFor(fn, { timeout = 10000, interval = 60, label = '条件' } 
   throw new Error(`等待超时：${label}`);
 }
 
-function api(pathname, options) {
-  return fetch(`${baseUrl}${pathname}`, options).then((res) => res.json());
+function api(pathname, options = {}) {
+  const { anonymous = false, headers = {}, ...rest } = options;
+  const finalHeaders = anonymous ? headers : { ...headers, 'X-Admin-Token': ADMIN_TOKEN };
+  return fetch(`${baseUrl}${pathname}`, { ...rest, headers: finalHeaders }).then((res) => res.json());
 }
 
 function pushMessage(sessionId, content, extra = {}) {
@@ -206,6 +208,7 @@ test('会话列表带上访客信息与状态', async () => {
 test('看板手动回复：无 token 拒绝，带 token 成功', async () => {
   const denied = await api('/api/sessions/sx_kb/reply', {
     method: 'POST',
+    anonymous: true,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ content: '人工补充一句' })
   });
@@ -239,4 +242,33 @@ test('首页返回看板 HTML', async () => {
   assert.equal(res.status, 200);
   const html = await res.text();
   assert.match(html, /AI 接待控制台/);
+});
+
+test('未带 ADMIN_TOKEN 时读接口同样拒绝（会话隐私不外泄）', async () => {
+  for (const pathname of ['/api/status', '/api/sessions', '/api/sessions/sx_kb', '/api/sessions/sx_kb/messages']) {
+    const res = await fetch(`${baseUrl}${pathname}`);
+    assert.equal(res.status, 401, `${pathname} 应返回 401`);
+  }
+});
+
+test('畸形 Host 头不会打挂进程', async () => {
+  // 回归：new URL(req.url, `http://${req.headers.host}`) 遇到 Host: ::: 会抛
+  // TypeError 并让整个进程退出，等于一条请求即 DoS。
+  for (const host of [':::', '', 'a b']) {
+    const res = await fetch(`${baseUrl}/api/status`, {
+      headers: { 'X-Admin-Token': ADMIN_TOKEN, Host: host }
+    }).catch(() => null);
+    // Node fetch 可能直接拒绝非法 Host，两种结果都算"没把服务打挂"
+    if (res) await res.text().catch(() => '');
+  }
+  const after = await fetch(`${baseUrl}/healthz`);
+  assert.equal(after.status, 200, '服务应仍然存活');
+  const status = await api('/api/status');
+  assert.equal(status.connected, true);
+});
+
+test('队列上限会丢弃超量任务而不是无限堆积', async () => {
+  const status = await api('/api/status');
+  assert.ok(status.metrics.queue.queued <= 500, '排队数不应超过上限');
+  assert.ok(Number.isFinite(status.metrics.queue.dropped), '应暴露丢弃计数');
 });

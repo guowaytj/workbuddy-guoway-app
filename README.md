@@ -121,7 +121,7 @@ LLM_API_KEY=sk-xxx
 | POST | `/api/sessions/:id/reply` | 手动回复，body `{content}` |
 | POST | `/api/sessions/:id/transfer` | 转人工 |
 
-POST 接口在设置了 `ADMIN_TOKEN` 时要求请求头 `X-Admin-Token`。
+设置了 `ADMIN_TOKEN` 时，**所有 `/api/*` 接口（含读接口）**都要求请求头 `X-Admin-Token`，`/healthz` 与静态页面除外。会话列表和历史里含访客姓名与聊天内容，只保护写操作等于对外公开客诉记录。
 
 ## 部署
 
@@ -129,7 +129,7 @@ POST 接口在设置了 `ADMIN_TOKEN` 时要求请求头 `X-Admin-Token`。
 
 1. **必须单实例**。服务端同一 Bot 只保留最新一条 WebSocket，多副本会互相踢下线（连续 5 次“连上即断”后本服务会熔断并停止重连）。**不要用多副本 / 自动扩缩容。**
 2. **必须能长时间跑进程**：容器、云主机、物理机都行；Serverless 不适合。
-3. **公网部署务必设 `ADMIN_TOKEN`**，否则任何人都能通过看板以客服身份发消息。
+3. **公网部署务必设 `ADMIN_TOKEN`**，否则任何人都能通过看板以客服身份发消息、并读取全部访客会话。看板顶部输入框填一次即可（存 localStorage）。
 
 健康检查用 `/healthz`，别用 `/api/status`（后者依赖上游凭证，网络抖动会误杀）。
 

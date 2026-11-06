@@ -368,7 +368,7 @@
     body.innerHTML = sessions.map(function (s) {
       var name = s.visitorName || '访客';
       var tag = STATE_TEXT[s.state] || s.state || '—';
-      return '<tr data-id="' + s.sessionId + '" class="' + (s.sessionId === state.activeId ? 'active' : '') + '">' +
+      return '<tr data-id="' + escapeHtml(s.sessionId) + '" class="' + (s.sessionId === state.activeId ? 'active' : '') + '">' +
         '<td><div class="cell-name">' + escapeHtml(name) + '</div><div class="cell-sub">' + escapeHtml(s.sessionId) + '</div></td>' +
         '<td><div class="truncate">' + escapeHtml(s.lastText || '（非文本消息）') + '</div>' +
         '<div class="cell-sub">' + (s.msgCount || 0) + ' 条消息</div></td>' +
@@ -399,7 +399,7 @@
     el('transferBtn').disabled = false;
     el('chatBody').innerHTML = '<div class="empty">加载中…</div>';
     try {
-      var res = await fetch('/api/sessions/' + encodeURIComponent(sessionId) + '/messages?page_size=30');
+      var res = await fetch('/api/sessions/' + encodeURIComponent(sessionId) + '/messages?page_size=30', { headers: headers() });
       var data = await res.json();
       if (!data.ok) throw new Error(data.error || '加载失败');
       renderMessages(data.messages || []);
@@ -473,7 +473,10 @@
 
   async function refresh() {
     try {
-      var results = await Promise.all([fetch('/api/status'), fetch('/api/sessions?limit=50')]);
+      var results = await Promise.all([
+        fetch('/api/status', { headers: headers() }),
+        fetch('/api/sessions?limit=50', { headers: headers() })
+      ]);
       var status = await results[0].json();
       var list = await results[1].json();
       render(status);
