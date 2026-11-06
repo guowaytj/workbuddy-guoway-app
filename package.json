@@ -1,0 +1,31 @@
+{
+  "name": "guoway-app",
+  "version": "1.0.0",
+  "description": "果唯云客服 WorkBuddy 应用（常驻服务）：访客消息自动应答 + 单端口运维看板。",
+  "type": "module",
+  "main": "./server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "LOG_LEVEL=debug node server.mjs",
+    "demo": "node demo.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "workbuddy",
+    "guoway",
+    "customer-service",
+    "websocket",
+    "chatbot"
+  ],
+  "files": [
+    "server.mjs",
+    "lib/",
+    "public/",
+    "README.md",
+    ".env.example"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {}
+}
