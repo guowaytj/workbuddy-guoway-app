@@ -231,8 +231,19 @@ export function createMockBot({
         llmBaseUrl: `http://127.0.0.1:${port}/llm`
       };
     },
-    /** 模拟服务端推送一条访客消息 */
+    /** 模拟服务端推送一条访客消息（同步计入会话历史，贴近真实：送达时已入库） */
     pushMessage(data) {
+      const sid = String(data.session_id || '');
+      if (sid) {
+        const list = state.sessionMessages.get(sid) || [];
+        list.push({
+          msg_id: data.msg_id,
+          sender: 'visitor',
+          content: String(data.content || ''),
+          send_time: data.send_time || new Date().toISOString()
+        });
+        state.sessionMessages.set(sid, list);
+      }
       const frame = encodeFrame(
         JSON.stringify({ type: 'notify', event: 'bot_message_receive', data })
       );

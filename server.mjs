@@ -132,6 +132,16 @@ function adminAllowed(req) {
   return crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
 }
 
+// 基础安全响应头：看板是同源单页应用，没有外部资源需求， CSP 收紧到
+// self + 内联（单文件脚本/样式）； frame-ancestors 'none' 防点击劫持。
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+};
+
 function statusPayload() {
   return {
     ok: true,
@@ -296,6 +306,7 @@ async function serveStatic(req, res, pathname) {
 }
 
 const server = http.createServer((req, res) => {
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
   // 不要用 Host 头做 URL base：畸形 Host（如 ":::" 或空值）会让 new URL 抛
   // TypeError 并打挂整个进程，属于远程 DoS。这里路径解析与 Host 无关。
   let url;
@@ -327,6 +338,27 @@ const server = http.createServer((req, res) => {
     });
 });
 
+// 非 loopback 监听且未设 ADMIN_TOKEN = 公网裸奔：任何人都能以客服身份发消息、
+// 读会话隐私。商用部署拒绝这种配置启动，而不是只打一条 warn 日志。
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+function isLoopbackHost(host) {
+  const h = String(host || '').trim();
+  return LOOPBACK_HOSTS.has(h) || h.startsWith('127.') || h === '[::1]';
+}
+if (!config.adminToken && !isLoopbackHost(config.host)) {
+  logger.error('拒绝启动：绑定非回环地址必须设置 ADMIN_TOKEN（看板的发送/转人工/会话隐私接口无鉴权不可暴露）', {
+    host: config.host,
+    hint: '本地试用请设 HOST=127.0.0.1；对外部署必须配 ADMIN_TOKEN'
+  });
+  process.exit(1);
+}
+
+server.on('error', (err) => {
+  // EADDRINUSE 等监听错误要有明确归因，不能落到 uncaughtException 里报“同步异常”
+  logger.error('HTTP 服务监听失败', { code: err?.code, error: err?.message, host: config.host, port: config.port });
+  process.exit(1);
+});
+
 server.listen(config.port, config.host, () => {
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : config.port;
@@ -340,7 +372,7 @@ server.listen(config.port, config.host, () => {
     admin_auth: Boolean(config.adminToken)
   });
   if (!config.adminToken) {
-    logger.warn('未设置 ADMIN_TOKEN：看板的发送/转人工接口无鉴权，公网部署前务必补上');
+    logger.warn('未设置 ADMIN_TOKEN：当前仅限回环地址访问，切勿改绑公网/内网网卡');
   }
   if (!agent.llmEnabled) {
     logger.warn('未配置 LLM_BASE_URL/LLM_MODEL：知识库未命中时只会发兜底话术并转人工');

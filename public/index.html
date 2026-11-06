@@ -309,10 +309,10 @@
     var tenant = status.tenant;
     el('tenantLine').textContent = tenant && tenant.name
       ? tenant.name + (tenant.robot ? ' · ' + tenant.robot : '')
-      : status.config.baseUrl;
+      : ((status.config && status.config.baseUrl) || '');
 
     el('connValue').textContent = status.connected ? '已连接' : '未连接';
-    el('connSub').textContent = status.bot.lastConnectedAt
+    el('connSub').textContent = status.bot && status.bot.lastConnectedAt
       ? '连接于 ' + fmtTime(status.bot.lastConnectedAt)
       : (status.lastError || '等待建立 WebSocket');
 
@@ -331,6 +331,9 @@
       banner.textContent = life === 'unconfigured'
         ? '未检测到 Bot 凭证：请在 .env 里填写 GUOWAY_BOT_ID / GUOWAY_BOT_SECRET 后重启服务。'
         : ('服务已熔断：' + (status.lastError || '未知原因') + '。修复后重启服务即可恢复。');
+    } else if (status.unauthorized) {
+      banner.className = 'banner show';
+      banner.textContent = '管理 Token 缺失或错误（HTTP 401）：请在右下角输入框填写 ADMIN_TOKEN。';
     } else {
       banner.className = 'banner';
     }
@@ -400,6 +403,7 @@
     el('chatBody').innerHTML = '<div class="empty">加载中…</div>';
     try {
       var res = await fetch('/api/sessions/' + encodeURIComponent(sessionId) + '/messages?page_size=30', { headers: headers() });
+      if (res.status === 401) throw new Error('管理 Token 缺失或错误（HTTP 401），请在右下角输入框填写');
       var data = await res.json();
       if (!data.ok) throw new Error(data.error || '加载失败');
       renderMessages(data.messages || []);
@@ -436,6 +440,7 @@
       var res = await fetch('/api/sessions/' + encodeURIComponent(state.activeId) + '/reply', {
         method: 'POST', headers: headers(), body: JSON.stringify({ content: content })
       });
+      if (res.status === 401) throw new Error('管理 Token 缺失或错误（HTTP 401）');
       var data = await res.json();
       if (!data.ok) throw new Error(data.error || '发送失败');
       input.value = '';
@@ -456,6 +461,7 @@
       var res = await fetch('/api/sessions/' + encodeURIComponent(state.activeId) + '/transfer', {
         method: 'POST', headers: headers(), body: '{}'
       });
+      if (res.status === 401) throw new Error('管理 Token 缺失或错误（HTTP 401）');
       var data = await res.json();
       if (!data.ok) throw new Error(data.error || '转人工失败');
       toast('已转人工');
@@ -477,8 +483,19 @@
         fetch('/api/status', { headers: headers() }),
         fetch('/api/sessions?limit=50', { headers: headers() })
       ]);
+      var unauthorized = results[0].status === 401 || results[1].status === 401;
       var status = await results[0].json();
       var list = await results[1].json();
+      if (unauthorized) {
+        // 401 单独呈现：token 配错不应被当成“服务掉线”，避免误导运维
+        status.lifecycle = status.lifecycle || 'starting';
+        status.unauthorized = true;
+        if (!status.config) {
+          status.config = {};
+          status.bot = status.bot || {};
+          status.metrics = status.metrics || {};
+        }
+      }
       render(status);
       renderSessions(list.sessions || []);
     } catch (err) {
@@ -488,7 +505,14 @@
   }
 
   refresh();
-  state.timer = setInterval(refresh, 4000);
+  // 页面隐藏时暂停轮询，避免多标签页把后端 QPS 线性放大
+  state.timer = setInterval(function () {
+    if (document.visibilityState === 'hidden') return;
+    refresh();
+  }, 4000);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') refresh();
+  });
 })();
 </script>
 </body>
