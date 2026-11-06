@@ -2,6 +2,7 @@
   "name": "guoway-app",
   "version": "1.0.0",
   "description": "果唯云客服 WorkBuddy 应用（常驻服务）：访客消息自动应答 + 单端口运维看板。",
+  "license": "MIT",
   "type": "module",
   "main": "./server.mjs",
   "scripts": {
