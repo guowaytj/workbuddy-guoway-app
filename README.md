@@ -157,6 +157,29 @@ WantedBy=multi-user.target
 
 服务内部已有指数退避重连，`Restart=always` 只兜底进程级崩溃。
 
+### Windows（任务计划守护）
+
+```powershell
+# 当前用户注册：登录自启；异常退出后每分钟重启（最多 999 次），不限运行时长
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\windows\setup-task.ps1
+```
+
+- `deploy\windows\start-app.cmd`：切到仓库根执行 `node server.mjs`，日志追加到 `logs\app.log`；`node` 不在 PATH 时，在脚本顶部把 `NODE_EXE` 改成 node.exe 的绝对路径
+- 任务名默认 `GuowayApp`，可用 `-TaskName` 改名；健康检查端口默认 `8787`，可用 `-Port` 指定
+- 以当前用户身份运行，不需要管理员权限
+
+```powershell
+Get-ScheduledTask -TaskName GuowayApp                         # 看状态
+Stop-ScheduledTask  -TaskName GuowayApp                       # 停止
+Start-ScheduledTask -TaskName GuowayApp                       # 启动
+Unregister-ScheduledTask -TaskName GuowayApp -Confirm:$false  # 卸载自启
+Get-Content logs\app.log -Tail 50                             # 看日志
+```
+
+- 默认「登录时启动」。要开机免登录启动，用管理员权限把触发器改成 `-AtStartup` 并以 SYSTEM 身份运行
+- 日志单文件追加，长期运行注意定期清理，或把 `LOG_LEVEL` 调成 `warn`
+- 改完 `.env` 后 `Stop-ScheduledTask` + `Start-ScheduledTask` 即生效
+
 ## 测试
 
 ```bash
