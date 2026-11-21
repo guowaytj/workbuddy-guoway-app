@@ -6,7 +6,7 @@
 
 > **和连接器的分工**
 > 本仓库是**部署物**：一台服务器、单实例常驻，访客来消息自动应答。
-> 配套的连接器是**分发包**（[workbuddy-guoway-connector](https://gitee.com/templi/workbuddy-guoway-connector)，MCP stdio），负责「人在 WorkBuddy 对话里查会话、回访客、转人工」，不建长连接、不自动接客。
+> 配套的连接器是**独立的本地工具**（[workbuddy-guoway-connector](https://gitee.com/templi/workbuddy-guoway-connector)，MCP stdio，clone 后用 `node server.mjs` 直连，不走 npm），负责「人在 WorkBuddy 对话里查会话、回访客、转人工」，不建长连接、不自动接客。
 > 一句话：**连接器让人操作果唯云，本服务让 AI 自己接客。**
 
 ## 处理链路
@@ -40,6 +40,7 @@
 git clone git@gitee.com:templi/workbuddy-guoway-app.git
 cd workbuddy-guoway-app
 cp .env.example .env      # 填 GUOWAY_BOT_ID / GUOWAY_BOT_SECRET
+# 本地试用：把 .env 里的 HOST 改成 127.0.0.1（对外部署则保留 0.0.0.0 并设置 ADMIN_TOKEN）
 node server.mjs           # 打开 http://127.0.0.1:8787
 ```
 
@@ -72,7 +73,8 @@ node demo.mjs             # 起 mock 果唯云 + 本服务，自动灌 4 条模�
 │   └── util.mjs
 ├── public/index.html       运维看板（原生 JS，4s 轮询，无构建）
 └── test/
-    ├── app.test.mjs        13 项端到端
+    ├── app.test.mjs        21 项端到端
+    ├── util.test.mjs        9 项工具函数单测
     └── mock-bot.mjs        手写 HTTP + WebSocket mock，无外部依赖
 ```
 
@@ -161,7 +163,7 @@ WantedBy=multi-user.target
 node --test test/*.test.mjs
 ```
 
-13 项端到端用例，覆盖：知识库命中、模型兜底、问候秒回、转人工、非机器人阶段过滤、注入拦截、重复推送去重、手动回复鉴权、会话路由。全部基于 `test/mock-bot.mjs`（手写 HTTP + WebSocket mock），不需要真实凭证和网络。
+`node --test test/*.test.mjs` 共 30 项：21 项端到端用例 + 9 项工具函数单测，覆盖：知识库命中、模型兜底、问候秒回、转人工、非机器人阶段过滤、注入拦截、重复推送去重、会话路由，以及读接口鉴权、畸形 Host 不断线、队列上限、安全响应头等回归项。全部基于 `test/mock-bot.mjs`（手写 HTTP + WebSocket mock），不需要真实凭证和网络。
 
 ## 排错
 
