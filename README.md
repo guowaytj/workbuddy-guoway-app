@@ -160,13 +160,15 @@ WantedBy=multi-user.target
 ### Windows（任务计划守护）
 
 ```powershell
-# 当前用户注册：登录自启；异常退出后每分钟重启（最多 999 次），不限运行时长
+# 当前用户注册：登录自启 + 每分钟看门狗，不限运行时长
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\windows\setup-task.ps1
 ```
 
 - `deploy\windows\start-app.cmd`：切到仓库根执行 `node server.mjs`，日志追加到 `logs\app.log`；`node` 不在 PATH 时，在脚本顶部把 `NODE_EXE` 改成 node.exe 的绝对路径
 - 任务名默认 `GuowayApp`，可用 `-TaskName` 改名；健康检查端口默认 `8787`，可用 `-Port` 指定
 - 以当前用户身份运行，不需要管理员权限
+- 自愈靠「每分钟重复触发 + `MultipleInstances=IgnoreNew`」：进程活着时任务处于 Running，重复触发被忽略；进程退出后下一分钟的触发会重新拉起（实测 20 秒左右恢复）。任务计划的 `RestartCount`（失败重试）只在动作无法启动时生效，进程自己崩溃退出时不触发，所以不能只靠它
+- 注意：只覆盖「进程退出」，进程卡死（端口在监听但不响应）不会触发重启
 
 ```powershell
 Get-ScheduledTask -TaskName GuowayApp                         # 看状态

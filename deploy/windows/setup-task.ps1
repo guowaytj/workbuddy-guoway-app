@@ -1,6 +1,6 @@
 # Register the Guoway app as a Windows scheduled task:
 #   - auto-start on user logon
-#   - restart every minute after a crash (up to 999 times)
+#   - watchdog trigger every minute: relaunch the app after it dies
 #   - no execution time limit, single instance only
 #
 # Usage:
@@ -21,7 +21,21 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
 }
 
 $action = New-ScheduledTaskAction -Execute $cmdPath -WorkingDirectory $appDir
-$trigger = New-ScheduledTaskTrigger -AtLogOn
+
+# Trigger 1: start at logon.
+$logon = New-ScheduledTaskTrigger -AtLogOn
+
+# Trigger 2: watchdog. Task Scheduler's -RestartCount only covers a failure to
+# launch the action; it does NOT fire when the app itself exits with a non-zero
+# code. A once-trigger repeated every minute turns the task into a watchdog:
+# while the app is alive the task is Running and -MultipleInstances IgnoreNew
+# makes the extra fires no-ops; once the app dies the next fire relaunches it.
+$watchdog = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
+  -RepetitionInterval (New-TimeSpan -Minutes 1)
+# Do not pass -RepetitionDuration: omitting it means "repeat indefinitely".
+# [TimeSpan]::MaxValue / ::Zero both produce a Duration that Task Scheduler
+# rejects with "the task XML contains a value which is incorrectly formatted".
+
 $settings = New-ScheduledTaskSettingsSet `
   -AllowStartIfOnBatteries `
   -DontStopIfGoingOnBatteries `
@@ -31,9 +45,9 @@ $settings = New-ScheduledTaskSettingsSet `
   -ExecutionTimeLimit ([TimeSpan]::Zero) `
   -MultipleInstances IgnoreNew
 
-Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
+Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($logon, $watchdog) `
   -Settings $settings -Force `
-  -Description 'Guoway customer service app: auto-start on logon, restart on failure' | Out-Null
+  -Description 'Guoway customer service app: start on logon, watchdog relaunch every minute' | Out-Null
 Write-Output "task registered: $TaskName"
 
 $state = (Get-ScheduledTask -TaskName $TaskName).State
